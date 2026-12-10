@@ -56,20 +56,28 @@ type pdfWriter struct {
 
 	page       *pdfPageWriter
 	fontSubset map[*canvas.Font]*canvas.FontSubsetter
-	fontsH     map[*canvas.Font]pdfRef
-	fontsV     map[*canvas.Font]pdfRef
-	fontsStd   map[*canvas.Font]pdfRef
-	images     map[image.Image]pdfRef
-	anchors    []pdfAnchor
-	outlines   []pdfOutline
-	compress   bool
-	subset     bool
-	title      string
-	subject    string
-	keywords   string
-	author     string
-	creator    string
-	lang       string
+	// glyphText records, per font, the source text each glyph was shaped from.
+	// The ToUnicode CMap is otherwise built only from the font's reverse cmap, and
+	// the contextual forms a shaper produces - Arabic initial, medial and final
+	// shapes, for instance - are addressed by GSUB rather than by a codepoint, so
+	// the cmap has no entry for them and they drop out of the text layer of a page
+	// that renders correctly. The shaper already knows the text (text.Glyph.Text),
+	// so the mapping is recorded here and preferred when the CMap is written.
+	glyphText map[*canvas.Font]map[uint16]string
+	fontsH    map[*canvas.Font]pdfRef
+	fontsV    map[*canvas.Font]pdfRef
+	fontsStd  map[*canvas.Font]pdfRef
+	images    map[image.Image]pdfRef
+	anchors   []pdfAnchor
+	outlines  []pdfOutline
+	compress  bool
+	subset    bool
+	title     string
+	subject   string
+	keywords  string
+	author    string
+	creator   string
+	lang      string
 }
 
 func newPDFWriter(writer io.Writer) *pdfWriter {
@@ -77,6 +85,7 @@ func newPDFWriter(writer io.Writer) *pdfWriter {
 		w:          writer,
 		objOffsets: []int{0, 0, 0}, // catalog, metadata, page tree
 		fontSubset: map[*canvas.Font]*canvas.FontSubsetter{},
+		glyphText:  map[*canvas.Font]map[uint16]string{},
 		fontsH:     map[*canvas.Font]pdfRef{},
 		fontsV:     map[*canvas.Font]pdfRef{},
 		fontsStd:   map[*canvas.Font]pdfRef{},
@@ -435,11 +444,25 @@ func (w *pdfWriter) writeFont(ref pdfRef, font *canvas.Font, vertical bool) {
 	// create ToUnicode CMap
 	var bfRange, bfChar strings.Builder
 	var bfRangeCount, bfCharCount int
+	var bfMulti strings.Builder
+	var bfMultiCount int
 	startGlyphID := uint16(0)
 	startUnicode := uint32('\uFFFD')
 	length := uint16(1)
 	for subsetGlyphID, glyphID := range glyphIDs[1:] {
-		if rs := font.SFNT.GlyphToUnicode(glyphID); 0 < len(rs) {
+		rs := font.SFNT.GlyphToUnicode(glyphID)
+		if text, ok := w.glyphText[font][glyphID]; ok {
+			rs = []rune(text)
+		}
+		if 1 < len(rs) {
+			// One glyph, several characters: a ligature such as lam-alef. A bfrange
+			// destination is a single code, so this gets its own bfchar entry with a
+			// string destination, and the run of consecutive codes breaks here.
+			fmt.Fprintf(&bfMulti, "\n<%04X> <%s>", uint16(subsetGlyphID+1), utf16Hex(rs))
+			bfMultiCount++
+			continue
+		}
+		if 0 < len(rs) {
 			unicode := uint32(rs[0])
 			if 0x010000 <= unicode && unicode <= 0x10FFFF {
 				// UTF-16 surrogates
@@ -486,6 +509,10 @@ begincmap
 	if 0 < bfCharCount {
 		fmt.Fprintf(&toUnicode, `
 %d beginbfchar%s endbfchar`, bfCharCount, bfChar.String())
+	}
+	if 0 < bfMultiCount {
+		fmt.Fprintf(&toUnicode, `
+%d beginbfchar%s endbfchar`, bfMultiCount, bfMulti.String())
 	}
 	fmt.Fprintf(&toUnicode, `
 endcmap
@@ -1259,6 +1286,14 @@ func (w *pdfPageWriter) WriteText(mode canvas.WritingMode, TJ ...interface{}) {
 			}
 		} else {
 			for _, glyph := range glyphs {
+				if glyph.Text != "" {
+					if w.pdf.glyphText[w.font] == nil {
+						w.pdf.glyphText[w.font] = map[uint16]string{}
+					}
+					if _, ok := w.pdf.glyphText[w.font][glyph.ID]; !ok {
+						w.pdf.glyphText[w.font][glyph.ID] = glyph.Text
+					}
+				}
 				glyphID := subset.Get(glyph.ID)
 				for _, c := range []uint8{uint8((glyphID & 0xff00) >> 8), uint8(glyphID & 0x00ff)} {
 					if c == '\n' {
@@ -1662,4 +1697,19 @@ func unpremultiplyStop(c color.RGBA) pdfArray {
 		return pdfArray{0.0, 0.0, 0.0}
 	}
 	return pdfArray{float64(c.R) / 255.0 / a, float64(c.G) / 255.0 / a, float64(c.B) / 255.0 / a}
+}
+
+// utf16Hex renders runes as the UTF-16BE hex string a bfchar destination takes,
+// so a glyph that came from several characters maps back to all of them.
+func utf16Hex(rs []rune) string {
+	var b strings.Builder
+	for _, r := range rs {
+		if 0x10000 <= r {
+			r -= 0x10000
+			fmt.Fprintf(&b, "%04X%04X", 0xD800+(r>>10)&0x3FF, 0xDC00+r&0x3FF)
+		} else {
+			fmt.Fprintf(&b, "%04X", r)
+		}
+	}
+	return b.String()
 }
