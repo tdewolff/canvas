@@ -54,22 +54,31 @@ type pdfWriter struct {
 	objOffsets []int
 	pages      []pdfRef
 
-	page       *pdfPageWriter
-	fontSubset map[*canvas.Font]*canvas.FontSubsetter
-	fontsH     map[*canvas.Font]pdfRef
-	fontsV     map[*canvas.Font]pdfRef
-	fontsStd   map[*canvas.Font]pdfRef
-	images     map[image.Image]pdfRef
-	anchors    []pdfAnchor
-	outlines   []pdfOutline
-	compress   bool
-	subset     bool
-	title      string
-	subject    string
-	keywords   string
-	author     string
-	creator    string
-	lang       string
+	page         *pdfPageWriter
+	fontSubset   map[*canvas.Font]*canvas.FontSubsetter
+	creationDate time.Time // zero: time.Now() at Close
+	fontsH       map[*canvas.Font]pdfRef
+	fontsV       map[*canvas.Font]pdfRef
+	fontsStd     map[*canvas.Font]pdfRef
+	images       map[image.Image]pdfRef
+	anchors      []pdfAnchor
+	outlines     []pdfOutline
+	compress     bool
+	subset       bool
+	title        string
+	subject      string
+	keywords     string
+	author       string
+	creator      string
+	lang         string
+}
+
+// created is the document's creation date: the configured one, else now.
+func (w *pdfWriter) created() time.Time {
+	if w.creationDate.IsZero() {
+		return time.Now()
+	}
+	return w.creationDate
 }
 
 func newPDFWriter(writer io.Writer) *pdfWriter {
@@ -761,7 +770,7 @@ func (w *pdfWriter) Close() error {
 	// document info
 	info := pdfDict{
 		"Producer":     "tdewolff/canvas",
-		"CreationDate": time.Now().Format("D:20060102150405Z0700"),
+		"CreationDate": w.created().Format("D:20060102150405Z0700"),
 	}
 
 	encode := func(s string) string {

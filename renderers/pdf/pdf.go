@@ -5,6 +5,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"time"
 
 	"github.com/tdewolff/canvas"
 	cimage "github.com/tdewolff/canvas/image"
@@ -14,6 +15,9 @@ type Options struct {
 	Compress    bool
 	SubsetFonts bool
 	cimage.ImageEncoding
+	// CreationDate is written to the document info; zero means the current
+	// time. Set it (e.g. from SOURCE_DATE_EPOCH) for reproducible output.
+	CreationDate time.Time
 }
 
 var DefaultOptions = Options{
@@ -39,6 +43,7 @@ func New(w io.Writer, width, height float64, opts *Options) *PDF {
 	page := newPDFWriter(w).NewPage(width, height)
 	page.pdf.SetCompression(opts.Compress)
 	page.pdf.SetFontSubsetting(opts.SubsetFonts)
+	page.pdf.creationDate = opts.CreationDate
 	return &PDF{
 		w:      page,
 		width:  width,
