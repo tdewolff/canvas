@@ -69,7 +69,8 @@ type pdfWriter struct {
 	keywords   string
 	author     string
 	creator    string
-	lang       string
+	date       time.Time
+	language   string
 }
 
 func newPDFWriter(writer io.Writer) *pdfWriter {
@@ -124,9 +125,14 @@ func (w *pdfWriter) SetCreator(creator string) {
 	w.creator = creator
 }
 
-// SetLang sets the document's language.
-func (w *pdfWriter) SetLang(lang string) {
-	w.lang = lang
+// SetDate sets the document's creation date.
+func (w *pdfWriter) SetDate(date time.Time) {
+	w.date = date
+}
+
+// SetLanguage sets the document's language.
+func (w *pdfWriter) SetLanguage(language string) {
+	w.language = language
 }
 
 func (w *pdfWriter) writeBytes(b []byte) {
@@ -760,8 +766,12 @@ func (w *pdfWriter) Close() error {
 
 	// document info
 	info := pdfDict{
-		"Producer":     "tdewolff/canvas",
-		"CreationDate": time.Now().Format("D:20060102150405Z0700"),
+		"Producer": "tdewolff/canvas",
+	}
+	if w.date.IsZero() {
+		info["CreationDate"] = time.Now().UTC().Format("D:20060102150405Z0700")
+	} else {
+		info["CreationDate"] = w.date.Format("D:20060102150405Z0700")
 	}
 
 	encode := func(s string) string {
@@ -802,7 +812,7 @@ func (w *pdfWriter) Close() error {
 	if w.creator != "" {
 		info["Creator"] = encode(w.creator)
 	}
-	if w.lang != "" {
+	if w.language != "" {
 		catalog["Lang"] = encode(w.creator)
 	}
 

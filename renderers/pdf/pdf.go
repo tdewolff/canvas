@@ -5,6 +5,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"time"
 
 	"github.com/tdewolff/canvas"
 	cimage "github.com/tdewolff/canvas/image"
@@ -14,6 +15,14 @@ type Options struct {
 	Compress    bool
 	SubsetFonts bool
 	cimage.ImageEncoding
+
+	Title    string
+	Subject  string
+	Keywords string
+	Author   string
+	Creator  string
+	Date     time.Time // if zero, creation date is set to now in UTC
+	Language string
 }
 
 var DefaultOptions = Options{
@@ -39,6 +48,13 @@ func New(w io.Writer, width, height float64, opts *Options) *PDF {
 	page := newPDFWriter(w).NewPage(width, height)
 	page.pdf.SetCompression(opts.Compress)
 	page.pdf.SetFontSubsetting(opts.SubsetFonts)
+	page.pdf.SetTitle(opts.Title)
+	page.pdf.SetSubject(opts.Subject)
+	page.pdf.SetKeywords(opts.Keywords)
+	page.pdf.SetAuthor(opts.Author)
+	page.pdf.SetCreator(opts.Creator)
+	page.pdf.SetDate(opts.Date)
+	page.pdf.SetLanguage(opts.Language)
 	return &PDF{
 		w:      page,
 		width:  width,
@@ -53,6 +69,7 @@ func (r *PDF) SetImageEncoding(enc cimage.ImageEncoding) {
 }
 
 // SetInfo sets the document's title, subject, keywords, author and creator.
+// DEPRECATED: use options
 func (r *PDF) SetInfo(title, subject, keywords, author, creator string) {
 	r.w.pdf.SetTitle(title)
 	r.w.pdf.SetSubject(subject)
@@ -62,8 +79,9 @@ func (r *PDF) SetInfo(title, subject, keywords, author, creator string) {
 }
 
 // SetLang sets the document's language. It must adhere the RFC 3066 specification on Language-Tag, eg. es-CL.
+// DEPRECATED: use options
 func (r *PDF) SetLang(lang string) {
-	r.w.pdf.SetLang(lang)
+	r.w.pdf.SetLanguage(lang)
 }
 
 // NewPage starts adds a new page where further rendering will be written to.
