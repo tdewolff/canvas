@@ -29,6 +29,11 @@ func TestParseSVGRGBADecimalAlpha(t *testing.T) {
 			`<svg width="100" height="100"><rect x="0" y="0" width="10" height="10" fill="rgba(255,0,0,1)"/></svg>`,
 			color.RGBA{255, 0, 0, 255},
 		},
+		{
+			"style selector list",
+			`<svg width="100" height="100"><style>.a, .b { fill: rgba(255,0,0,0.5); }</style><rect class="b" x="0" y="0" width="10" height="10"/></svg>`,
+			color.RGBA{127, 0, 0, 127},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -782,7 +782,15 @@ func (svg *svgParser) parseStyle(b []byte) {
 			vals := p.Values()
 			for i := 0; i < len(vals); i++ {
 				t := vals[i]
-				if t.TokenType == css.WhitespaceToken || t.TokenType == css.DelimToken && t.Data[0] == '>' {
+				if t.TokenType == css.CommaToken {
+					// selector list, e.g. `.a, .b`: each selector matches independently
+					if node.typ != "" || len(node.attrs) != 0 {
+						selector = append(selector, node)
+					}
+					selectors = append(selectors, selector)
+					selector = cssSelector{}
+					node = cssSelectorNode{op: ' '}
+				} else if t.TokenType == css.WhitespaceToken || t.TokenType == css.DelimToken && t.Data[0] == '>' {
 					selector = append(selector, node)
 					node = cssSelectorNode{op: ' '}
 					if t.TokenType == css.DelimToken {
