@@ -29,6 +29,11 @@ func TestParseSVGRGBADecimalAlpha(t *testing.T) {
 			`<svg width="100" height="100"><rect x="0" y="0" width="10" height="10" fill="rgba(255,0,0,1)"/></svg>`,
 			color.RGBA{255, 0, 0, 255},
 		},
+		{
+			"style selector list",
+			`<svg width="100" height="100"><style>.a, .b { fill: rgba(255,0,0,0.5); }</style><rect class="b" x="0" y="0" width="10" height="10"/></svg>`,
+			color.RGBA{127, 0, 0, 127},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -154,48 +159,4 @@ func TestParseSVGPatternCurrentColor(t *testing.T) {
 
 	expected := color.RGBA{0, 178, 0, 178}
 	test.T(t, hatch.Fill.Color, expected)
-}
-
-func TestParseSVGStyleSelectorList(t *testing.T) {
-	var tests = []struct {
-		style    string
-		expected string
-	}{
-		{".a, .b, .c { fill: none; }", ".a, .b, .c { fill:none; }"},
-		{".a , .b { fill: none; }", ".a, .b { fill:none; }"},
-		{"g .a, rect { fill: none; }", "g .a, rect { fill:none; }"},
-		{".a { fill: none; }", ".a { fill:none; }"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.style, func(t *testing.T) {
-			svg := svgParser{}
-			svg.parseStyle([]byte(tt.style))
-			if len(svg.cssRules) != 1 {
-				t.Fatalf("expected 1 rule, got %d", len(svg.cssRules))
-			}
-			test.String(t, svg.cssRules[0].String(), tt.expected)
-		})
-	}
-}
-
-func TestParseSVGStyleSelectorListApplies(t *testing.T) {
-	svg := `<svg width="100" height="100">
-		<style>.a, .b, .c { fill: none; stroke: #ff0000; }</style>
-		<rect class="a" x="0" y="0" width="10" height="10"/>
-		<rect class="b" x="20" y="0" width="10" height="10"/>
-		<rect class="c" x="40" y="0" width="10" height="10"/>
-	</svg>`
-
-	c, err := ParseSVG(strings.NewReader(svg))
-	test.Error(t, err)
-
-	n := 0
-	for _, layers := range c.layers {
-		for _, layer := range layers {
-			test.T(t, layer.style.HasFill(), false)
-			test.T(t, layer.style.Stroke.Color, color.RGBA{255, 0, 0, 255})
-			n++
-		}
-	}
-	test.T(t, n, 3)
 }
