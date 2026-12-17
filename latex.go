@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/go-fonts/latin-modern/lmmath"
 	"github.com/go-fonts/latin-modern/lmmono10italic"
@@ -324,10 +325,28 @@ func (f *dviFont) Draw(p canvasFont.Pather, x, y float64, cid uint32) float64 {
 		}
 	}
 
+	// TeX's accents are spacing characters: TeX centres the accent's box
+	// over the nucleus itself. The Unicode combining marks the cmaps map
+	// them to have no advance and are drawn left of the origin, which put
+	// every \hat, \tilde and \bar one character too far left. Use the
+	// spacing form, whose box matches the TFM's.
+	if sp, ok := spacingAccents[r]; ok {
+		if sgid := face.GlyphIndex(sp); sgid != 0 {
+			r, gid = sp, sgid
+		}
+	}
+
 	if f.italic {
 		x -= f.size * float64(face.OS2.SxHeight) / 2.0 * math.Tan(-face.Post.ItalicAngle*math.Pi/180.0)
 	}
 	size := f.size
+	if unicode.Is(unicode.Mn, r) {
+		// a combining mark with no spacing form (\vec, \not): TeX's box
+		// starts at x, so move ink drawn left of the origin to start there
+		if xmin, _, _, _ := face.GlyphBounds(gid); xmin < 0 {
+			x -= size * float64(xmin)
+		}
+	}
 	xsc := 1.0
 	if f.ex {
 		_, ymin, _, ymax := face.GlyphBounds(gid)
@@ -344,6 +363,11 @@ func (f *dviFont) Draw(p canvasFont.Pather, x, y float64, cid uint32) float64 {
 		case 0x20, 0x21, 0x22, 0x23, 0x28, 0x29, 0x2A, 0x2B:
 			// same for even larger ones
 			xsc = .6
+		case 0x30, 0x31, 0x40, 0x41, 0x42, 0x43:
+			// paren pieces: the glyphs' natural width is the TFM's, so only
+			// the height may grow; scaled uniformly they reach into the
+			// formula they enclose
+			xsc = 1 / mag2
 		case 0x3C, 0x3D: // braces middles need shifting
 			yb += 150
 		case 0x3A, 0x3B: // braces bottom shifting
@@ -368,10 +392,44 @@ func (f *dviFont) Draw(p canvasFont.Pather, x, y float64, cid uint32) float64 {
 		}
 		y -= size * yb
 	}
-	// note: need a way to separately multiply the x scaling here:
-	_ = xsc
+	if xsc != 1.0 {
+		p = xScaled{p, x, xsc}
+	}
 	_ = face.GlyphPath(p, gid, 0, x, y, size, canvasFont.NoHinting)
-	return size * float64(face.GlyphAdvance(gid)) // in mm
+	return xsc * size * float64(face.GlyphAdvance(gid)) // in mm
+}
+
+// xScaled narrows (or widens) what is drawn through it horizontally about x0.
+type xScaled struct {
+	p  canvasFont.Pather
+	x0 float64
+	sx float64
+}
+
+func (s xScaled) x(x float64) float64         { return s.x0 + (x-s.x0)*s.sx }
+func (s xScaled) MoveTo(x, y float64)         { s.p.MoveTo(s.x(x), y) }
+func (s xScaled) LineTo(x, y float64)         { s.p.LineTo(s.x(x), y) }
+func (s xScaled) QuadTo(cx, cy, x, y float64) { s.p.QuadTo(s.x(cx), cy, s.x(x), y) }
+func (s xScaled) CubeTo(c1x, c1y, c2x, c2y, x, y float64) {
+	s.p.CubeTo(s.x(c1x), c1y, s.x(c2x), c2y, s.x(x), y)
+}
+func (s xScaled) Close() { s.p.Close() }
+
+// spacingAccents maps the combining marks in the cmaps to their spacing
+// forms, which Latin Modern draws at TeX's accent widths.
+var spacingAccents = map[rune]rune{
+	'\u0300': '\u0060', // grave
+	'\u0301': '\u00B4', // acute
+	'\u0302': '\u02C6', // circumflex (\hat)
+	'\u0303': '\u02DC', // tilde
+	'\u0305': '\u00AF', // macron (\bar)
+	'\u0306': '\u02D8', // breve
+	'\u0307': '\u02D9', // dot above (\dot)
+	'\u0308': '\u00A8', // diaeresis (\ddot)
+	'\u030A': '\u02DA', // ring
+	'\u030B': '\u02DD', // double acute
+	'\u030C': '\u02C7', // caron (\check)
+	'\u0327': '\u00B8', // cedilla
 }
 
 const (
