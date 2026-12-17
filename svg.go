@@ -63,7 +63,8 @@ type svgParser struct {
 
 	cssRules []cssRule // from <style>
 	defs     map[string]svgDef
-	fonts    map[string]*FontFamily
+	fonts    map[string]*FontFamily // by font-family value; nil when nothing matched
+	opts     SVGOptions
 
 	// active definitions for attributes
 	activeDefs map[string]svgDef
@@ -1035,17 +1036,55 @@ func (svg *svgParser) setAttribute(key, val string) {
 	}
 }
 
+// getFontFace returns the face for the current text, or nil (and records an
+// error) when no font in its font-family list can be found.
 func (svg *svgParser) getFontFace() *FontFace {
 	fontFamily, ok := svg.fonts[svg.state.fontFamily]
 	if !ok {
-		fontFamily = NewFontFamily(svg.state.fontFamily)
-		if err := fontFamily.LoadSystemFont(svg.state.fontFamily, FontRegular); err != nil {
-			panic(err)
-		}
+		fontFamily = svg.findFont(svg.state.fontFamily)
 		svg.fonts[svg.state.fontFamily] = fontFamily
+	}
+	if fontFamily == nil {
+		if svg.err == nil {
+			svg.err = fmt.Errorf("no font found for font-family %q", svg.state.fontFamily)
+		}
+		return nil
 	}
 	fontSize := svg.state.fontSize * ptPerMm
 	return fontFamily.Face(fontSize, svg.ctx.Style.Fill.Color)
+}
+
+// findFont tries each name of a CSS font-family list in order: first the
+// caller's SVGOptions.Font, then the system fonts.
+func (svg *svgParser) findFont(list string) *FontFamily {
+	for _, name := range parseFontFamilyList(list) {
+		if svg.opts.Font != nil {
+			if f := svg.opts.Font(name); f != nil {
+				return f
+			}
+		}
+		f := NewFontFamily(name)
+		if err := f.LoadSystemFont(name, FontRegular); err == nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// parseFontFamilyList splits a CSS font-family value such as
+// `"Helvetica Neue", Arial, sans-serif` into unquoted names.
+func parseFontFamilyList(list string) []string {
+	var names []string
+	for _, name := range strings.Split(list, ",") {
+		name = strings.TrimSpace(name)
+		if 2 <= len(name) && (name[0] == '"' || name[0] == '\'') && name[len(name)-1] == name[0] {
+			name = strings.TrimSpace(name[1 : len(name)-1])
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func (svg *svgParser) drawShape(tag string, attrs map[string]string) {
@@ -1114,7 +1153,24 @@ func (svg *svgParser) drawShape(tag string, attrs map[string]string) {
 	}
 }
 
+// SVGOptions configures ParseSVGWith.
+type SVGOptions struct {
+	// Font, if set, is asked for each name of a text element's font-family
+	// list in turn (unquoted, as written: "Helvetica", "sans-serif") before
+	// the system fonts are searched for that name. Returning nil declines the
+	// name. Supplying fonts this way makes text rendering independent of the
+	// fonts installed on the machine.
+	Font func(name string) *FontFamily
+}
+
+// ParseSVG parses an SVG file into a canvas. Text uses system fonts; text
+// whose fonts can't be found is skipped and reported as an error.
 func ParseSVG(r io.Reader) (*Canvas, error) {
+	return ParseSVGWith(r, SVGOptions{})
+}
+
+// ParseSVGWith is ParseSVG with options.
+func ParseSVGWith(r io.Reader, opts SVGOptions) (*Canvas, error) {
 	z := parse.NewInput(r)
 	defer z.Restore()
 
@@ -1124,6 +1180,7 @@ func ParseSVG(r io.Reader) (*Canvas, error) {
 		defs:       map[string]svgDef{},
 		fonts:      map[string]*FontFamily{},
 		activeDefs: map[string]svgDef{},
+		opts:       opts,
 	}
 	for {
 		tt, data := l.Next()
@@ -1211,9 +1268,11 @@ func ParseSVG(r io.Reader) (*Canvas, error) {
 					} else if svg.state.textAnchor == "end" {
 						textAlign = Right
 					}
-					t := html.UnescapeString(string(data))
-					text := NewTextLine(svg.getFontFace(), t, textAlign)
-					svg.ctx.DrawText(svg.state.textX, svg.state.textY, text)
+					if face := svg.getFontFace(); face != nil {
+						t := html.UnescapeString(string(data))
+						text := NewTextLine(face, t, textAlign)
+						svg.ctx.DrawText(svg.state.textX, svg.state.textY, text)
+					}
 				}
 			}
 		case xml.EndTagToken:
