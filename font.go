@@ -519,7 +519,9 @@ func (family *FontFamily) Face(size float64, args ...any) *FontFace {
 			if face.Style.Italic() != style.Italic() {
 				diff += 0.02
 			}
-			if diff < minDiff {
+			// ties (e.g. SemiBold is as close to Regular as to Bold) go to the
+			// lower style, so the choice doesn't depend on map iteration order
+			if diff < minDiff-1e-9 || math.Abs(diff-minDiff) <= 1e-9 && style < minStyle {
 				minStyle = style
 				minDiff = diff
 			}
