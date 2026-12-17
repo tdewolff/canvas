@@ -742,6 +742,11 @@ func IsPunctuation(s string) bool {
 func SpaceGlue(glyphs []Glyph, i int) (float64, float64, float64) {
 	spaceFactor := 1.0
 	spaceWidth := glyphs[i].Advance()
+	if sfnt := glyphs[i].SFNT; sfnt != nil && sfnt.Post != nil && sfnt.Post.IsFixedPitch != 0 {
+		// a monospaced font's space neither stretches nor shrinks (as in TeX's
+		// cmtt), so justified text doesn't open gaps inside inline code
+		return spaceWidth, 0.0, 0.0
+	}
 	if !FrenchSpacing {
 		i--
 		if 0 <= i && (glyphs[i].Text == ")" || glyphs[i].Text == "]" || glyphs[i].Text == "'" || glyphs[i].Text == "\"") {
